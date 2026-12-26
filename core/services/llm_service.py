@@ -80,22 +80,7 @@ class LlmService:
             if part is not None:
                 parts.append(part)
 
-        # 模板里已含对应占位符时不再重复注入同一信息。
-        dynamic_text = self.build_dynamic_context_text(
-            unanswered_count,
-            session_config,
-            include_time=not contains_placeholder(
-                prompt_template, PLACEHOLDER_CURRENT_TIME
-            ),
-            include_unanswered=not contains_placeholder(
-                prompt_template, PLACEHOLDER_UNANSWERED_COUNT
-            ),
-        )
-        if dynamic_text:
-            dynamic_part = self.plugin.context_service.make_temp_text_part(dynamic_text)
-            if dynamic_part is not None:
-                parts.append(dynamic_part)
-
+        # 定时器不模拟用户发言。可选的聊天流水仍按低权限历史提供。
         return parts
 
     # ------------------------------------------------------------------
@@ -215,10 +200,12 @@ class LlmService:
             return None, final_user_simulation_prompt
 
         req = build_provider_request(
-            prompt=final_user_simulation_prompt,
+            # 前置钩子（含记忆插件）看到的是空输入。
+            prompt="",
             session_id=session_id,
             contexts=history_messages,
-            system_prompt=system_prompt,
+            # 只有管理员配置的模板进入本轮系统提示，聊天记录不提权。
+            system_prompt=f"{system_prompt or ''}\n\n<timer/> {final_user_simulation_prompt}".strip(),
             extra_parts=extra_parts,
             conversation=conversation,
             model=model,
@@ -236,6 +223,8 @@ class LlmService:
             logger.info("[主动消息] LLM 前置钩子终止了事件传播，放弃本次请求喵。")
             return None, final_user_simulation_prompt
 
+        # 兼容要求末轮为 user 的模型；标记只用于本次调用，不写入会话。
+        req.prompt = "<timer/>"
         llm_response_obj = None
         try:
             llm_response_obj = await invoke_provider(provider, req)
