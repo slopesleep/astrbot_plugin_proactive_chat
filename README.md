@@ -11,6 +11,11 @@
 
 </div>
 
+> **修改声明 · 2026-12-26**
+>
+> waterwm 基于 [Pancakes-Labs 的主动消息 v1.3.0-beta.2](https://github.com/Pancakes-Labs/astrbot_plugin_proactive_chat/tree/fdc4edd16e996672fc8873c4b7127a5c2edd306e) 修改并维护[此版本](https://github.com/waterwm/astrbot_plugin_proactive_chat)，沿用 [AGPL-3.0](LICENSE) 许可证。
+> 定时触发不再模拟用户发言，历史只追加助手回复。管理面板已移入 AstrBot 的「扩展功能」，无需独立端口或新标签页。
+
 <p align="center">
   <img src="assets/PluginRank.svg" alt="Plugin Rank">
   <img src="assets/StarRank.svg" alt="Star Rank">
@@ -1908,11 +1913,7 @@ flowchart LR
 
 GNU Affero General Public License v3.0 - 详见 [LICENSE](LICENSE) 文件。
 
-本插件采用 AGPL v3.0 许可证，这意味着：
-
-- 您可以自由使用、修改和分发本插件。
-- 如果您在网络服务中使用本插件，必须公开源代码。
-- 任何修改都必须使用相同的许可证。
+有关修改版的分发和网络交互时的源码提供要求，请参阅 [AGPL-3.0 第 5、6、13 条](LICENSE)。第三方前端组件的声明见 [LICENSES.txt](pages/proactive-chat/LICENSES.txt)。
 
 ## 📊 仓库状态
 

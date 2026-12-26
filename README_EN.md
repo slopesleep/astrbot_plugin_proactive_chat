@@ -11,6 +11,11 @@
 
 </div>
 
+> **Modification notice · 2026-12-26**
+>
+> waterwm modified and maintains [this fork](https://github.com/waterwm/astrbot_plugin_proactive_chat) of [Pancakes-Labs Proactive Chat v1.3.0-beta.2](https://github.com/Pancakes-Labs/astrbot_plugin_proactive_chat/tree/fdc4edd16e996672fc8873c4b7127a5c2edd306e) under the original [AGPL-3.0](LICENSE) license.
+> Scheduled triggers now add only assistant replies to chat history. The panel opens inside AstrBot Extensions without a separate port or browser tab.
+
 <p align="center">
   <img src="assets/PluginRank.svg" alt="Plugin Rank">
   <img src="assets/StarRank.svg" alt="Star Rank">
@@ -1662,11 +1667,7 @@ Issues and Pull Requests are always welcome to help improve this plugin. After m
 
 GNU Affero General Public License v3.0 — see the [LICENSE](LICENSE) file for details.
 
-This plugin is licensed under AGPL v3.0, which means:
-
-- You may freely use, modify, and distribute this plugin.
-- If you use this plugin in a network service, you must disclose the source code.
-- Any modifications must be distributed under the same license.
+See [AGPL-3.0 sections 5, 6 and 13](LICENSE) for distribution and network source requirements. See [LICENSES.txt](pages/proactive-chat/LICENSES.txt) for third-party frontend notices.
 
 ## 📊 Repository Status
 

@@ -11,6 +11,11 @@
 
 </div>
 
+> **変更履歴 · 2026-12-26**
+>
+> waterwm は [Pancakes-Labs の Proactive Chat v1.3.0-beta.2](https://github.com/Pancakes-Labs/astrbot_plugin_proactive_chat/tree/fdc4edd16e996672fc8873c4b7127a5c2edd306e) をもとに[このフォーク](https://github.com/waterwm/astrbot_plugin_proactive_chat)を改変し、保守しています。ライセンスは原版と同じ [AGPL-3.0](LICENSE) です。
+> タイマー起動時にはアシスタントの返信だけを会話履歴に追加します。管理画面は AstrBot の拡張機能から開けるようになり、専用ポートや別タブは不要です。
+
 <p align="center">
   <img src="assets/PluginRank.svg" alt="Plugin Rank">
   <img src="assets/StarRank.svg" alt="Star Rank">
@@ -1666,11 +1671,7 @@ AstrBot は `pages/proactive-chat/index.html` を読み込みます。`admin/` �
 
 GNU Affero General Public License v3.0 — 詳細は [LICENSE](LICENSE) を参照してください。
 
-本プラグインは AGPL v3.0 ライセンスを採用しています。これは次を意味します。
-
-- 本プラグインは自由に利用・改変・再配布できます。
-- 本プラグインをネットワークサービスで利用する場合、ソースコードの公開が必要です。
-- いかなる改変版も同じライセンスで配布する必要があります。
+改変版の配布とネットワーク経由でのソースコード提供については、[AGPL-3.0 第 5、6、13 条](LICENSE) をご覧ください。フロントエンドで使用する第三者のライセンス表記は [LICENSES.txt](pages/proactive-chat/LICENSES.txt) にあります。
 
 ## 📊 リポジトリ状態
 
