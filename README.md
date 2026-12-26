@@ -13,7 +13,7 @@
 
 > **修改声明 · 2026-12-26**
 >
-> waterwm 基于 [Pancakes-Labs 的主动消息 v1.3.0-beta.2](https://github.com/Pancakes-Labs/astrbot_plugin_proactive_chat/tree/fdc4edd16e996672fc8873c4b7127a5c2edd306e) 修改并维护[此版本](https://github.com/waterwm/astrbot_plugin_proactive_chat)，沿用 [AGPL-3.0](LICENSE) 许可证。
+> slopesleep 基于 [Pancakes-Labs 的主动消息 v1.3.0-beta.2](https://github.com/Pancakes-Labs/astrbot_plugin_proactive_chat/tree/fdc4edd16e996672fc8873c4b7127a5c2edd306e) 修改并维护[此版本](https://github.com/slopesleep/astrbot_plugin_proactive_chat)，沿用 [AGPL-3.0](LICENSE) 许可证。
 > 定时触发不再模拟用户发言，历史只追加助手回复。管理面板已移入 AstrBot 的「扩展功能」，无需独立端口或新标签页。
 
 <p align="center">

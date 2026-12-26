@@ -13,7 +13,7 @@
 
 > **変更履歴 · 2026-12-26**
 >
-> waterwm は [Pancakes-Labs の Proactive Chat v1.3.0-beta.2](https://github.com/Pancakes-Labs/astrbot_plugin_proactive_chat/tree/fdc4edd16e996672fc8873c4b7127a5c2edd306e) をもとに[このフォーク](https://github.com/waterwm/astrbot_plugin_proactive_chat)を改変し、保守しています。ライセンスは原版と同じ [AGPL-3.0](LICENSE) です。
+> slopesleep は [Pancakes-Labs の Proactive Chat v1.3.0-beta.2](https://github.com/Pancakes-Labs/astrbot_plugin_proactive_chat/tree/fdc4edd16e996672fc8873c4b7127a5c2edd306e) をもとに[このフォーク](https://github.com/slopesleep/astrbot_plugin_proactive_chat)を改変し、保守しています。ライセンスは原版と同じ [AGPL-3.0](LICENSE) です。
 > タイマー起動時にはアシスタントの返信だけを会話履歴に追加します。管理画面は AstrBot の拡張機能から開けるようになり、専用ポートや別タブは不要です。
 
 <p align="center">

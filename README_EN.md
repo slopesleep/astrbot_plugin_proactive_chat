@@ -13,7 +13,7 @@
 
 > **Modification notice · 2026-12-26**
 >
-> waterwm modified and maintains [this fork](https://github.com/waterwm/astrbot_plugin_proactive_chat) of [Pancakes-Labs Proactive Chat v1.3.0-beta.2](https://github.com/Pancakes-Labs/astrbot_plugin_proactive_chat/tree/fdc4edd16e996672fc8873c4b7127a5c2edd306e) under the original [AGPL-3.0](LICENSE) license.
+> slopesleep modified and maintains [this fork](https://github.com/slopesleep/astrbot_plugin_proactive_chat) of [Pancakes-Labs Proactive Chat v1.3.0-beta.2](https://github.com/Pancakes-Labs/astrbot_plugin_proactive_chat/tree/fdc4edd16e996672fc8873c4b7127a5c2edd306e) under the original [AGPL-3.0](LICENSE) license.
 > Scheduled triggers now add only assistant replies to chat history. The panel opens inside AstrBot Extensions without a separate port or browser tab.
 
 <p align="center">
