@@ -17,8 +17,12 @@ const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
 // UMO 复制：优先用 clipboard API，非安全上下文退化为 textarea 选区复制。
 async function copyText(text) {
     if (navigator.clipboard && navigator.clipboard.writeText) {
-        await navigator.clipboard.writeText(text);
-        return;
+        try {
+            await navigator.clipboard.writeText(text);
+            return;
+        } catch {
+            // AstrBot 的 iframe 可能禁止 Clipboard API，继续尝试选区复制。
+        }
     }
     const area = document.createElement('textarea');
     area.value = text;

@@ -10,7 +10,7 @@ const DOCS_LAST_PATH_KEY = 'astrbot_plugin_proactive_docs_last_path';
 
 function readLastDocPath() {
     try {
-        return String(localStorage.getItem(DOCS_LAST_PATH_KEY) || '');
+        return String(panelStorage.get(DOCS_LAST_PATH_KEY) || '');
     } catch (e) {
         return '';
     }
@@ -86,7 +86,7 @@ function MarkdownDocsView() {
     React.useEffect(() => {
         if (!selectedMarkdownPath) return;
         try {
-            localStorage.setItem(DOCS_LAST_PATH_KEY, selectedMarkdownPath);
+            panelStorage.set(DOCS_LAST_PATH_KEY, selectedMarkdownPath);
         } catch (e) {
             // 存储受限时静默降级。
         }
@@ -128,6 +128,7 @@ function MarkdownDocsView() {
     const currentDocumentTitle = markdownDocument?.title
         || markdownFiles.find((item) => item.path === selectedMarkdownPath)?.title
         || 'Markdown 文档';
+    const [diagramReady, setDiagramReady] = React.useState(Boolean(window.mermaid));
     const currentDocumentPath = markdownDocument?.path || selectedMarkdownPath;
     // 正文解析成本较高，仅在文档内容变化时重新渲染。
     const renderedHtml = React.useMemo(
@@ -146,11 +147,13 @@ function MarkdownDocsView() {
         const mermaidBlocks = articleEl.querySelectorAll('.notification-md-mermaid[data-mermaid-source]');
         if (!mermaidBlocks.length) return;
 
-        if (!mermaid || typeof mermaid.render !== 'function') {
-            mermaidBlocks.forEach((block) => {
-                block.classList.add('is-error');
-            });
-            return;
+        if (!diagramReady) {
+            const script = document.createElement('script');
+            script.src = './mermaid.js';
+            script.onload = () => setDiagramReady(true);
+            script.onerror = () => window.Toast.error('图表组件加载失败');
+            document.head.appendChild(script);
+            return () => script.remove();
         }
 
         if (!window.__PROACTIVE_MERMAID_INITIALIZED && typeof mermaid.initialize === 'function') {
@@ -395,7 +398,7 @@ function MarkdownDocsView() {
                 }
             });
         };
-    }, [currentDocumentPath, renderedHtml, state.theme]);
+    }, [currentDocumentPath, renderedHtml, state.theme, diagramReady]);
 
     return (
         <Box className="notifications-view markdown-docs-view">

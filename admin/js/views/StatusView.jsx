@@ -275,7 +275,7 @@ function StatusView({ onRefresh }) {
     // 重载插件：等价于 /主动消息重启。重载期间控制台会短暂断开，属预期行为。
     const handleReloadPlugin = async () => {
         if (reloadState.phase === 'loading') return;
-        const confirmed = window.confirm(
+        const confirmed = await confirmAction(
             '确定要重载主动消息插件吗？\n重载期间 Web 管理端会短暂断开连接，稍后自动恢复。'
         );
         if (!confirmed) return;
@@ -300,7 +300,7 @@ function StatusView({ onRefresh }) {
     // 重启 AstrBot：等价于 /重启AstrBot。进程会在数秒后整体重启。
     const handleRestartAstrbot = async () => {
         if (restartState.phase === 'loading') return;
-        const confirmed = window.confirm(
+        const confirmed = await confirmAction(
             '确定要重启整个 AstrBot 进程吗？\n所有插件与平台连接都会中断，进程将在数秒后重新启动。'
         );
         if (!confirmed) return;
@@ -428,7 +428,7 @@ function StatusView({ onRefresh }) {
                                 value={formatDuration(liveUptimeSeconds, { compact: true, maxUnits: 4 })}
                                 emphasize
                             />
-                            <StatusMetricRow label="已连接 WebSocket" value={`${Number(status.ws_connections !== undefined ? status.ws_connections : 0)} 个`} />
+                            <StatusMetricRow label="面板实时连接" value={`${Number(status.panel_connections !== undefined ? status.panel_connections : 0)} 个`} />
                         </div>
                     </div>
                 </div>

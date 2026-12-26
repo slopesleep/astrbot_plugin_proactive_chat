@@ -49,8 +49,8 @@ function App() {
     const api = useApi();
     const themeInitializedRef = React.useRef(false);
     const mainContentRef = React.useRef(null);
-    // WebSocket 连接状态在回调中读取，避免把 effect 依赖拖成每秒重建。
-    const wsConnectedRef = React.useRef(false);
+    // SSE 连接状态在回调中读取，避免把 effect 依赖拖成每秒重建。
+    const streamConnectedRef = React.useRef(false);
 
     const loadAll = React.useCallback(async () => {
         // 首次进入页面或手动全量刷新时，统一拉取首页所需的全部关键数据。
@@ -94,18 +94,12 @@ function App() {
     }, [api, dispatch]);
 
     React.useEffect(() => {
-        // 若入口页仍在等待鉴权预检查，则挂起首次加载，等 auth-ready 事件触发后再开始。
-        if (window.__PROACTIVE_AUTH_PENDING) {
-            const onReady = () => loadAll();
-            window.addEventListener('auth-ready', onReady);
-            return () => window.removeEventListener('auth-ready', onReady);
-        }
         loadAll();
     }, [loadAll]);
 
     const handleRealtimeData = React.useCallback(
         (data) => {
-            // WebSocket 推送只负责把增量/全量快照写回全局状态，不在这里做业务判断。
+            // SSE 推送只负责把增量/全量快照写回全局状态，不在这里做业务判断。
             if (data.status) dispatch({ type: 'SET_STATUS', payload: data.status });
             if (Array.isArray(data.jobs)) dispatch({ type: 'SET_JOBS', payload: data.jobs });
             if (data.notifications) {
@@ -123,22 +117,21 @@ function App() {
         [dispatch]
     );
 
-    const wsConnected = useWebSocket(handleRealtimeData);
+    const streamConnected = useRealtime(handleRealtimeData);
 
     React.useEffect(() => {
-        wsConnectedRef.current = Boolean(wsConnected);
-    }, [wsConnected]);
+        streamConnectedRef.current = Boolean(streamConnected);
+    }, [streamConnected]);
 
     React.useEffect(() => {
-        // 实时数据以 WebSocket 为主通道；仅在断线时用较高频率兜底。
-        if (window.__PROACTIVE_AUTH_PENDING) return;
+        // 实时数据以 SSE 为主通道；仅在断线时用较高频率兜底。
 
         let disposed = false;
         let timer = null;
 
         const schedule = () => {
             if (disposed) return;
-            const interval = wsConnectedRef.current ? 30000 : 3000;
+            const interval = streamConnectedRef.current ? 30000 : 3000;
             timer = window.setTimeout(async () => {
                 if (disposed) return;
                 // 页面隐藏时跳过本轮请求，减少后台标签页的无意义流量。
@@ -154,14 +147,17 @@ function App() {
             disposed = true;
             window.clearTimeout(timer);
         };
-    }, [loadRealtime, wsConnected]);
+    }, [loadRealtime, streamConnected]);
 
     React.useEffect(() => {
-        if (window.__PROACTIVE_AUTH_PENDING) return;
-        // 兼容旧版启动节点：一旦状态已返回，就主动隐藏遗留的 boot 元素。
-        const boot = document.getElementById('boot');
-        if (boot) boot.style.display = 'none';
-    }, [state.status]);
+        const sync = ctx => {
+            if (typeof ctx?.isDark === 'boolean') {
+                dispatch({ type: 'SET_THEME', payload: ctx.isDark ? 'dark' : 'light' });
+            }
+        };
+        sync(bridge.getContext?.());
+        return bridge.onContext?.(sync);
+    }, [dispatch]);
 
     // 顶部错误卡片是持久展示的兜底，这里额外用 Toast 做一次即时提醒。
     // 同一错误文本复用固定 key，避免轮询反复报错时堆出多条相同提示。
@@ -182,7 +178,7 @@ function App() {
 
     // 主内容区滚动位置：与配置页共用同一套恢复实现与键规则。
     useScrollRestore(mainContentRef, window.ScrollDomain.buildScrollKey(`view_${state.currentView}`), {
-        enabled: !window.__PROACTIVE_AUTH_PENDING && state.currentView !== 'config',
+        enabled: state.currentView !== 'config',
     });
 
     const renderView = () => {
@@ -263,7 +259,7 @@ function App() {
                 onChange={(view) => dispatch({ type: 'SET_VIEW', payload: view })}
             />
             <div className="main-wrapper">
-                <Header currentView={state.currentView} wsConnected={wsConnected} />
+                <Header currentView={state.currentView} streamConnected={streamConnected} />
                 <div className={`main-content ${state.currentView === 'config' ? 'is-config-view' : ''}`} ref={mainContentRef}>
                     {/* 顶部错误条统一展示最近一次加载 / 操作失败的消息。 */}
                     {state.error ? <div className="card app-error-card">错误：{state.error}</div> : null}
@@ -295,33 +291,27 @@ function ThemedAppShell() {
     );
 }
 
-function AuthWrapper() {
-    // ready 初值根据启动页鉴权状态决定，避免无鉴权场景下多等一次事件。
-    const [ready, setReady] = React.useState(() => !window.__PROACTIVE_AUTH_PENDING);
-
-    React.useEffect(() => {
-        if (ready) return undefined;
-        // 等待入口页完成鉴权预检查后，再真正挂载 React 应用。
-        const onReady = () => setReady(true);
-        window.addEventListener('auth-ready', onReady);
-        return () => window.removeEventListener('auth-ready', onReady);
-    }, [ready]);
-
-    if (!ready) return null;
-
-    return (
-        <AppProvider>
-            {/* 根级错误边界：即使整个应用初始化失败，也要把错误画到界面上。 */}
+async function mountPanel() {
+    if (!bridge || window.parent === window) {
+        throw new Error('请在 AstrBot 的「扩展功能 → 主动消息」中打开面板。');
+    }
+    const timeout = setTimeout(() => {
+        document.getElementById('boot-text').textContent = '等待 AstrBot 连接，请刷新管理页面重试。';
+    }, 10000);
+    try {
+        const context = await bridge.ready();
+        initialState.theme = context?.isDark ? 'dark' : 'light';
+        ReactDOM.createRoot(document.getElementById('root')).render(
             <ViewErrorBoundary view="app">
-                <ThemedAppShell />
+                <AppProvider><ThemedAppShell /></AppProvider>
             </ViewErrorBoundary>
-        </AppProvider>
-    );
+        );
+        document.getElementById('loading-skeleton').remove();
+    } finally {
+        clearTimeout(timeout);
+    }
 }
 
-if (!window.__PROACTIVE_WEBUI_INITIALIZED) {
-    // 防止脚本重复执行时反复 createRoot，避免 React 在同一节点重复挂载。
-    window.__PROACTIVE_WEBUI_INITIALIZED = true;
-    const root = ReactDOM.createRoot(document.getElementById('root'));
-    root.render(<AuthWrapper />);
-}
+mountPanel().catch(error => {
+    document.getElementById('boot-text').textContent = error.message || '面板初始化失败';
+});

@@ -25,7 +25,7 @@ function RealTimeClock({ timeZone }) {
     );
 }
 
-function Header({ currentView, wsConnected }) {
+function Header({ currentView, streamConnected }) {
     const { state, dispatch } = useAppContext();
     const { config, status } = state;
     // 若配置中未单独指定展示时区，则默认按插件主要使用场景的东八区展示。
@@ -44,9 +44,9 @@ function Header({ currentView, wsConnected }) {
         config: '配置管理',
     };
 
-    // 优先使用前端 socket 实时状态，后端连接计数作为补充信息。
-    const wsCount = Number(status?.ws_connections !== undefined ? status.ws_connections : 0);
-    const connected = typeof wsConnected === 'boolean' ? wsConnected : wsCount > 0;
+    // 优先使用前端 SSE 实时状态，后端连接计数作为补充信息。
+    const streamCount = Number(status?.panel_connections !== undefined ? status.panel_connections : 0);
+    const connected = typeof streamConnected === 'boolean' ? streamConnected : streamCount > 0;
 
     return (
         <div className="top-bar">

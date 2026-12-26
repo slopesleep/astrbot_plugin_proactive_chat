@@ -19,3 +19,9 @@
 *.html text eol=lf
 *.sh   text eol=lf
 *.svg  text eol=lf
+
+# Keep bundled third-party scripts byte-for-byte and out of source diffs.
+pages/proactive-chat/mermaid.js binary linguist-vendored
+pages/proactive-chat/vendor.js binary linguist-vendored
+pages/proactive-chat/panel.js linguist-generated
+pages/proactive-chat/panel.css linguist-generated

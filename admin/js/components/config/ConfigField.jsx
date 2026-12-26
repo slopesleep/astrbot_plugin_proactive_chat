@@ -18,7 +18,7 @@
      if (personaStore.items) return Promise.resolve(personaStore);
      if (personaStore.promise) return personaStore.promise;
 
-     const api = window.ApiClient;
+     const api = ApiClient;
      if (!api || typeof api.getPersonas !== 'function') {
          personaStore.items = [];
          return Promise.resolve(personaStore);

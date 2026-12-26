@@ -28,6 +28,18 @@
     }
 }
 
+/* AstrBot 的主侧栏会占用部分桌面宽度。让操作区用满第二行。 */
+@media (min-width: 769px) and (max-width: 1024px) {
+    .proactive-status-grid > .span-4:nth-child(3) { grid-column: 1 / -1; }
+    .proactive-status-grid > :nth-child(3) .status-panel-card { min-height: auto; }
+    .status-actions-list { flex-direction: row; gap: 8px; }
+    .status-actions-list .btn { padding: 10px; }
+}
+
+@media (min-width: 769px) {
+    .sidebar { overflow-y: auto; }
+}
+
 /* 移动设备：整体从左右分栏切换为上下堆叠，导航改为横向可滚动。 */
 @media (max-width: 768px) {
     .app {
@@ -73,6 +85,7 @@
     }
 
     .nav-item {
+        width: auto;
         white-space: nowrap;
         padding: 10px 16px;
         margin-bottom: 0;
@@ -425,6 +438,25 @@
     .card {
         padding: 12px;
     }
+}
+
+@media (max-width: 768px) {
+    .sidebar-header { display: none; }
+    .sidebar-menu { width: 100%; }
+    .top-bar > div { width: auto; gap: 8px; }
+    .header-clock-chip { display: none; }
+    .connection-chip { width: auto; }
+}
+
+@media (max-width: 540px) {
+    .sidebar-menu { gap: 2px; }
+    .sidebar-menu .nav-item {
+        flex: 1 0 auto;
+        flex-direction: column;
+        padding: 8px 4px;
+        gap: 4px;
+    }
+    .sidebar-menu .nav-item p { font-size: 12px; }
 }
 
 /* ===== 动画、骨架屏与低动态偏好兼容 ===== */

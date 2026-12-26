@@ -20,33 +20,6 @@ function Sidebar({ currentView, onChange }) {
     // 版本号来自全局状态的 status 快照；未加载前先展示占位文本。
     const version = state.status?.version || '...';
     const unreadNotificationCount = Math.max(0, Number(state.notificationsMeta?.unread_count ?? 0));
-    const [logoSrc, setLogoSrc] = React.useState('/logo.png');
-
-    React.useEffect(() => {
-        // 管理端可能被挂载在不同层级路径，依次尝试多个 logo 地址以提高兼容性。
-        const candidates = ['/logo.png', '../logo.png', 'logo.png'];
-        let cancelled = false;
-
-        async function resolveLogo() {
-            for (const candidate of candidates) {
-                try {
-                    const response = await fetch(candidate, { method: 'HEAD' });
-                    if (response.ok) {
-                        if (!cancelled) setLogoSrc(candidate);
-                        return;
-                    }
-                } catch (e) {
-                    // 某个候选地址失败并不代表整体失败，继续尝试下一个即可。
-                }
-            }
-        }
-
-        resolveLogo();
-        return () => {
-            cancelled = true;
-        };
-    }, []);
-
     // 当前管理端开放的主导航项集中定义在这里，便于后续扩展新视图。
     const menus = [
         { key: 'status', label: '运行状态', icon: '📊' },
@@ -60,7 +33,7 @@ function Sidebar({ currentView, onChange }) {
         const targetLabel = path === 'data' ? '插件数据目录' : '插件文件目录';
         try {
             // 通过后端调用本机资源管理器打开目录，前端无需感知具体平台命令。
-            const response = await window.HttpUtil.post('/api/open-directory', { path });
+            const response = await ApiClient.openDirectory(path);
             if (!response || response.ok === false) {
                 // 读取后端可能传回来的错误描述与详细 message
                 const errorTitle = response?.error || '打开目录失败';
@@ -88,15 +61,7 @@ function Sidebar({ currentView, onChange }) {
     return (
         <div className="sidebar">
             <div className="sidebar-header">
-                <img
-                    src={logoSrc}
-                    alt="Logo"
-                    className="sidebar-logo-img"
-                    onError={() => {
-                        // 图片加载失败时再尝试回退到上一级相对路径，兼容静态资源引用差异。
-                        if (logoSrc !== '../logo.png') setLogoSrc('../logo.png');
-                    }}
-                />
+                <img src="./logo.png" alt="" className="sidebar-logo-img" />
                 <div>
                     <Typography variant="h6" sx={{ fontWeight: 800, lineHeight: 1.2, letterSpacing: '-0.5px' }}>
                         主动消息

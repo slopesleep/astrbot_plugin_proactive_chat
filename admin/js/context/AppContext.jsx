@@ -4,7 +4,7 @@
 
 const { createContext, useContext, useReducer } = React;
 
-// 管理端的全局状态树；由于项目未使用打包器，这里采用单文件 context 统一收口共享状态。
+// 管理端的全局状态树；采用单文件 context 统一收口共享状态。
 const initialState = {
     // 当前主内容区展示的视图 key。
     currentView: 'status',
@@ -16,7 +16,7 @@ const initialState = {
     status: null,
     // 状态快照到达本地的时刻，用于把后端给出的整秒值继续在本地递增。
     statusReceivedAt: 0,
-    // 已知会话列表，可来自 HTTP 首载或 WebSocket 推送。
+    // 已知会话列表，可来自 HTTP 首载或 SSE 推送。
     sessions: [],
     // 当前生效的全局配置快照，对应后端 /api/config。
     config: null,
@@ -37,18 +37,15 @@ const initialState = {
     selectedSession: '',
     // 当前选中会话的 base / override / effective 详情。
     sessionDetail: null,
-    // 主题优先读取本地存储，确保刷新页面后仍能保持用户偏好。
-    theme: localStorage.getItem('theme') || 'light',
+    theme: 'light',
 };
 
 function reducer(state, action) {
-    // reducer 负责统一处理所有状态写入，避免各组件直接散写共享状态。
     switch (action.type) {
+        case 'SET_THEME':
+            return { ...state, theme: action.payload };
         case 'TOGGLE_THEME':
-            // 主题切换时同步写入 localStorage，保证跨页面刷新可恢复。
-            const newTheme = state.theme === 'light' ? 'dark' : 'light';
-            localStorage.setItem('theme', newTheme);
-            return { ...state, theme: newTheme };
+            return { ...state, theme: state.theme === 'light' ? 'dark' : 'light' };
         case 'SET_VIEW':
             return { ...state, currentView: action.payload };
         case 'SET_LOADING':
@@ -110,7 +107,7 @@ function useAppContext() {
     return ctx;
 }
 
-// 由于当前前端采用多文件 UMD / Babel 直接挂载方案，因此通过 window 暴露给其他脚本使用。
+// 由于当前前端采用多文件组合构建，因此通过 window 暴露给其他脚本使用。
 window.AppProvider = AppProvider;
 window.useAppContext = useAppContext;
 

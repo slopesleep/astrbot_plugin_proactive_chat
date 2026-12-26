@@ -12,7 +12,7 @@
 
     function readScrollTop(key) {
         try {
-            const value = parseInt(localStorage.getItem(key) || '0', 10);
+            const value = parseInt(panelStorage.get(key) || '0', 10);
             return Number.isFinite(value) && value > 0 ? value : 0;
         } catch (e) {
             return 0;
@@ -21,7 +21,7 @@
 
     function writeScrollTop(key, value) {
         try {
-            localStorage.setItem(key, String(Math.max(0, Math.round(Number(value) || 0))));
+            panelStorage.set(key, String(Math.max(0, Math.round(Number(value) || 0))));
         } catch (e) {
             // 存储受限时静默降级，滚动位置属于非关键体验。
         }
@@ -29,7 +29,7 @@
 
     function clearScrollTop(key) {
         try {
-            localStorage.removeItem(key);
+            panelStorage.delete(key);
         } catch (e) {
             // 同上，失败无需中断业务流程。
         }

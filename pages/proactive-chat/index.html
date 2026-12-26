@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="UTF-8">
+    <!-- 允许移动端缩放，避免管理端在高 DPI / 小屏设备上不可读。 -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, user-scalable=yes">
+    <meta name="referrer" content="no-referrer">
+    <title>主动消息管理端</title>
+
+    <link rel="stylesheet" href="./panel.css">
+    <script src="/api/plugin/page/bridge-sdk.js"></script>
+    <script defer src="./vendor.js"></script>
+    <script defer src="./panel.js"></script>
+</head>
+
+<body>
+    <!-- 启动画面：在 React 应用加载前先提供一个可见的骨架屏，避免白屏。 -->
+    <div id="loading-skeleton" class="boot-loader">
+        <div class="boot-loader__logo">
+            <img src="./logo.png" alt="logo">
+        </div>
+        <div class="boot-loader__title">主动消息管理端</div>
+        <div class="boot-loader__subtitle" id="boot-text">正在初始化...</div>
+        <div class="boot-loader__progress">
+            <div class="boot-loader__progress-bar"></div>
+        </div>
+    </div>
+
+    <!-- React 根节点；所有前端界面最终都会挂到这里。 -->
+    <div id="root"></div>
+    <dialog id="confirmation" aria-labelledby="confirm-message">
+        <form method="dialog">
+            <p id="confirm-message"></p>
+            <button class="btn" value="cancel">取消</button>
+            <button class="btn btn-primary" value="ok">确认</button>
+        </form>
+    </dialog>
+</body>
+</html>

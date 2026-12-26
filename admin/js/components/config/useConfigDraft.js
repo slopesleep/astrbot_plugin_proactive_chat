@@ -52,7 +52,7 @@
                 return;
             }
             if (config && isDirtyRef.current) {
-                localStorage.setItem(getDraftKey(), JSON.stringify(config));
+                panelStorage.set(getDraftKey(), JSON.stringify(config));
             }
         }, [config, getDraftKey, contextKey]);
 
@@ -65,11 +65,11 @@
                 expandedContextRef.current = contextKey;
                 return;
             }
-            localStorage.setItem(getExpandedKey(), JSON.stringify(expandedKeys || []));
+            panelStorage.set(getExpandedKey(), JSON.stringify(expandedKeys || []));
         }, [expandedKeys, schema, getExpandedKey, contextKey]);
 
         const restoreExpandedKeys = React.useCallback((currentMode, currentSession) => {
-            const cached = localStorage.getItem(getExpandedKey(currentMode, currentSession));
+            const cached = panelStorage.get(getExpandedKey(currentMode, currentSession));
             if (!cached) return window.ConfigShared.getAllExpandablePaths(schema || {});
             try {
                 const parsed = JSON.parse(cached);

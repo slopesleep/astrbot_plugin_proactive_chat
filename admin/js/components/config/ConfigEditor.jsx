@@ -54,7 +54,7 @@ const CONFIG_VIEW_CONTEXT_KEY = 'astrbot_plugin_proactive_config_view_context';
 
 function readSavedViewContext() {
     try {
-        const raw = localStorage.getItem(CONFIG_VIEW_CONTEXT_KEY);
+        const raw = panelStorage.get(CONFIG_VIEW_CONTEXT_KEY);
         if (!raw) return { mode: 'global', session: '' };
         const parsed = JSON.parse(raw);
         const mode = parsed && parsed.mode === 'session' ? 'session' : 'global';
@@ -68,7 +68,7 @@ function readSavedViewContext() {
 
 function writeSavedViewContext(mode, session) {
     try {
-        localStorage.setItem(CONFIG_VIEW_CONTEXT_KEY, JSON.stringify({
+        panelStorage.set(CONFIG_VIEW_CONTEXT_KEY, JSON.stringify({
             mode: mode === 'session' ? 'session' : 'global',
             session: session || '',
         }));
@@ -144,7 +144,7 @@ function ConfigEditor() {
         isDirtyRef.current = false;
         // 关键：先恢复该上下文的展开态，再发起加载。
         // 若等到 loadConfig resolve 后再 setExpandedKeys，期间 useConfigDraft 的
-        // “记忆展开态” effect 会先用初始的空数组覆盖 localStorage，
+        // “记忆展开态” effect 会先用初始的空数组覆盖 panelStorage，
         // 于是刷新/切换回来后展开状态永远是全部收起。
         setExpandedKeys(draft.restoreExpandedKeys(mode, selectedSession));
         // 过期请求会被 loadConfig 丢弃但仍正常 resolve，必须按采纳标记决定是否写入
@@ -203,7 +203,7 @@ function ConfigEditor() {
                     effective: cleanedConfig,
                 });
                 isDirtyRef.current = false;
-                localStorage.removeItem(draft.getDraftKey(currentMode, currentSession));
+                panelStorage.delete(draft.getDraftKey(currentMode, currentSession));
                 setConfig((response && response.effective) || cleanedConfig);
                 if (window.Toast) {
                     window.Toast.success('会话差异配置已保存', {
@@ -225,7 +225,7 @@ function ConfigEditor() {
                 await api.updateConfig(payload);
                 isDirtyRef.current = false;
                 setConfig(cleanedConfig);
-                localStorage.removeItem(draft.getDraftKey(currentMode, currentSession));
+                panelStorage.delete(draft.getDraftKey(currentMode, currentSession));
                 if (window.Toast) {
                     window.Toast.success('全局配置已保存', {
                         title: '配置管理',
@@ -247,13 +247,13 @@ function ConfigEditor() {
         // 仅会话模式下可用：清空后该会话重新完全继承全局配置。
         if (!selectedSession) return;
 
-        const ok = window.confirm('确定要清空该会话的差异配置吗？\n\n清空后将完全继承全局默认配置。');
+        const ok = await confirmAction('确定要清空该会话的差异配置吗？\n\n清空后将完全继承全局默认配置。');
         if (!ok) return;
 
         setSaving(true);
         try {
             await api.resetSessionConfig(selectedSession);
-            localStorage.removeItem(draft.getDraftKey(mode, selectedSession));
+            panelStorage.delete(draft.getDraftKey(mode, selectedSession));
             if (window.Toast) window.Toast.success('会话差异配置已清空');
             await loader.loadSessions();
             await loader.loadConfig(mode, selectedSession);
@@ -267,8 +267,8 @@ function ConfigEditor() {
         }
     };
 
-    const handleRestoreDefaults = () => {
-        const ok = window.confirm('⚠️ 确定要恢复出厂设置吗？\n\n这将覆盖当前所有配置项为默认值（需要点击“保存配置”才能生效）。');
+    const handleRestoreDefaults = async () => {
+        const ok = await confirmAction('⚠️ 确定要恢复出厂设置吗？\n\n这将覆盖当前所有配置项为默认值（需要点击“保存配置”才能生效）。');
         if (!ok) return;
 
         if (mode === 'session') {
@@ -287,7 +287,7 @@ function ConfigEditor() {
             isDirtyRef.current = true;
             setConfig(defaults);
         }
-        localStorage.removeItem(draft.getDraftKey());
+        panelStorage.delete(draft.getDraftKey());
         if (window.Toast) {
             window.Toast.info('已填入默认值，记得点击“保存配置”才会生效', { title: '恢复默认' });
         }
@@ -296,10 +296,10 @@ function ConfigEditor() {
     // 撤销更改：成功后需要明确告诉用户草稿已丢弃，否则容易怀疑是否真的生效。
     // 草稿必须在加载成功后再删除：失败时保留，用户还能找回未保存的修改。
     const handleDiscardChanges = async () => {
-        if (!window.confirm('确定要撤销所有未保存的更改吗？\n\n这将重新加载服务器上已保存的配置。')) return;
+        if (!await confirmAction('确定要撤销所有未保存的更改吗？\n\n这将重新加载服务器上已保存的配置。')) return;
         const applied = await loader.loadConfig(mode, selectedSession);
         if (!applied) return;
-        localStorage.removeItem(draft.getDraftKey());
+        panelStorage.delete(draft.getDraftKey());
         isDirtyRef.current = false;
         if (window.Toast) window.Toast.success('未保存的更改已撤销', { title: '配置管理' });
     };

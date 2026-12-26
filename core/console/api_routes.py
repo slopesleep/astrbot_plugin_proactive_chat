@@ -1,70 +1,35 @@
-"""Web 控制台路由注册。
-
-由旧 core/web_admin_server.py 的路由逻辑等价搬迁而来。
-"""
+"""主动消息扩展面板接口。"""
 
 from __future__ import annotations
 
 import asyncio
 import json
 import os
-import secrets
 import subprocess
 import sys
 from pathlib import Path
 from typing import Any
 
 from astrbot.api import logger
+from astrbot.api.web import request, stream_response
+from starlette.background import BackgroundTasks
+from starlette.responses import JSONResponse
 
 from ..domain.domain_enums import TriggerSource
 
-# 注意：WebSocket / FileResponse / JSONResponse 必须在模块全局命名空间可用。
-try:  # pragma: no cover - 取决于是否安装 FastAPI
-    from fastapi import BackgroundTasks, Request, WebSocket, WebSocketDisconnect
-    from fastapi.responses import FileResponse, JSONResponse
-except ImportError:  # pragma: no cover
-    BackgroundTasks = None  # type: ignore[assignment,misc]
-    Request = Any  # type: ignore[assignment,misc]
-    WebSocket = None  # type: ignore[assignment,misc]
-    WebSocketDisconnect = Exception  # type: ignore[assignment,misc]
-    FileResponse = None  # type: ignore[assignment,misc]
-    JSONResponse = None  # type: ignore[assignment,misc]
 
-# 写操作接口统一要求带一个跨站页面无法伪造的请求头：带自定义头的请求必然
-# 触发 CORS 预检，而预检不会放行未列出的来源，因此即使未设置 WebUI 密码，
-# 第三方网页也无法用表单提交改动插件状态或重启进程。
-# 该校验的入口在 runtime_server 的 HTTP 中间件，这里定义常量供两处共用。
-OPS_HEADER_NAME = "x-requested-with"
-OPS_HEADER_VALUE = "AstrBotProactiveChatConsole"
+def _error(payload: dict, status_code: int):
+    # Bridge 只转交响应中的 data，保留业务错误码供前端区分重复操作。
+    return {"data": {"error_code": status_code, **payload}}
 
 
 class ApiRoutes:
-    """注册 Web 控制台 HTTP 与 WebSocket 路由。
+    """注册在 AstrBot 插件名下，由 Dashboard 校验登录和插件权限。"""
 
-    路由按功能分为五组：鉴权、状态与任务、会话差异配置、通知系统、
-    静态资源与文档。所有处理器都复用容器的服务能力，本类不持有业务状态。
-    """
-
-    def __init__(
-        self,
-        plugin: Any,
-        state_builder: Any,
-        realtime: Any,
-        token_auth: Any,
-        config: Any,
-        is_docker_fn,
-    ) -> None:
-        # 装配容器，用于访问各业务服务与会话数据。
+    def __init__(self, plugin: Any, state_builder: Any, is_docker_fn) -> None:
         self.plugin = plugin
-        # 负责构建状态、任务、会话与文档等前端载荷。
         self.state_builder = state_builder
-        # 管理 WebSocket 连接，用于推送刷新。
-        self.realtime = realtime
-        # 登录令牌的签发与校验。
-        self.token_auth = token_auth
-        # 插件配置对象，支持 save_config 落盘。
-        self.config = config
-        # 注入 Docker 探测函数，便于测试替换。
+        self.config = plugin.config
         self._is_running_in_docker = is_docker_fn
 
     def _sync_telemetry_config(self) -> None:
@@ -82,13 +47,59 @@ class ApiRoutes:
         except Exception as e:
             logger.debug(f"[主动消息] 同步遥测开关失败喵: {e}")
 
-    def register(self, app) -> None:
-        """把所有路由挂载到 FastAPI 应用上。
-
-        plugin 与 state 在闭包中复用，避免每个处理器重复取属性。
-        """
+    def register(self, handlers: set, events) -> None:
         plugin = self.plugin
         state = self.state_builder
+
+        def route(method, endpoint, *fields, payload=False):
+            # 会话标识和文件名可能含斜线、问号等，统一走查询参数或 JSON。
+            def register_handler(handler):
+                async def invoke():
+                    if method == "POST":
+                        # 限定 JSON，拒绝跨站表单等简单请求。
+                        content_type = (request.content_type or "").split(";", 1)[0]
+                        if content_type.strip().lower() != "application/json":
+                            return {"status": "error", "message": "请使用 JSON 提交"}
+                        params = await request.json()
+                        if not isinstance(params, dict):
+                            return {
+                                "status": "error",
+                                "message": "请求体必须是 JSON 对象",
+                            }
+                    else:
+                        params = request.query
+                    args = {}
+                    for field in fields:
+                        value = params.get(field, "")
+                        if not isinstance(value, str) or (
+                            field != "timer_kind" and not value.strip()
+                        ):
+                            return {"status": "error", "message": f"参数无效：{field}"}
+                        args[field] = value
+                    if payload:
+                        args["payload"] = params
+                    return await handler(**args)
+
+                plugin.context.register_web_api(
+                    f"/astrbot_plugin_proactive_chat/{endpoint}",
+                    invoke,
+                    [method],
+                    f"主动消息 · {endpoint}",
+                )
+                handlers.add(invoke)
+                return handler
+
+            return register_handler
+
+        @route("GET", "events")
+        async def subscribe():
+            return stream_response(
+                events(),
+                headers={
+                    "Cache-Control": "no-cache",
+                    "X-Accel-Buffering": "no",
+                },
+            )
 
         async def _broadcast_web_update(reason: str) -> None:
             """向 Web 控制台广播全量刷新（不可用时静默跳过）。"""
@@ -96,67 +107,33 @@ class ApiRoutes:
             if web:
                 await web._broadcast_update(reason)
 
-        # ------------------------------------------------------------------
-        # 鉴权与登录
-        # ------------------------------------------------------------------
-        # 前端据此判断是否需要弹出登录页。
-        @app.get("/api/auth-info")
-        async def auth_info():
-            return {"auth_required": self.token_auth.enabled}
-
-        # 校验密码并签发登录令牌；未配置密码时直接放行。
-        @app.post("/api/login")
-        async def login(credentials: dict[str, Any]):
-            password = self.config.get("web_admin", {}).get("password", "")
-            if not password:
-                # 未设置密码：返回固定令牌，前端不再校验。
-                return {"token": "no-auth", "auth_required": False}
-
-            input_password = str(credentials.get("password", ""))
-            if not secrets.compare_digest(input_password, password):
-                return JSONResponse({"error": "密码错误"}, status_code=401)
-
-            token = self.token_auth.issue_token()
-            return {"token": token, "auth_required": True}
-
-        # 插件 logo 静态资源。
-        @app.get("/logo.png")
-        async def get_logo():
-            # console 位于 core 下两级，故取 parents[2] 作为插件根目录。
-            logo_path = Path(__file__).resolve().parents[2] / "logo.png"
-            if logo_path.exists():
-                return FileResponse(str(logo_path), media_type="image/png")
-            return JSONResponse({"error": "logo not found"}, status_code=404)
-
         # 运行状态总览（含计时器卡片与连接数）。
-        @app.get("/api/status")
+        @route("GET", "status")
         async def get_status():
             return await state.build_status_payload()
 
         # 可浏览的 Markdown 文档列表。
-        @app.get("/api/markdown-files")
+        @route("GET", "markdown-files")
         async def list_markdown_files():
             return {"items": state.list_markdown_documents()}
 
         # 读取单个 Markdown 文档内容（仅允许白名单目录）。
-        @app.get("/api/markdown-files/{file_path:path}")
+        @route("GET", "markdown-files/content", "file_path")
         async def get_markdown_file(file_path: str):
             resolved = state.resolve_markdown_document(file_path)
             if not resolved:
-                return JSONResponse(
-                    {"error": "文档不存在或不允许访问"}, status_code=404
-                )
+                return _error({"error": "文档不存在或不允许访问"}, status_code=404)
 
             try:
                 content = await asyncio.to_thread(resolved.read_text, encoding="utf-8")
             except UnicodeDecodeError:
-                return JSONResponse(
+                return _error(
                     {"error": "文档编码不受支持，仅支持 UTF-8 Markdown 文件"},
                     status_code=400,
                 )
             except Exception as e:
                 logger.error(f"[主动消息] 读取 Markdown 文档失败喵: {e}")
-                return JSONResponse(
+                return _error(
                     {"error": "读取文档失败", "message": str(e)}, status_code=500
                 )
 
@@ -172,12 +149,8 @@ class ApiRoutes:
             value = self.config.get(key)
             return dict(value) if isinstance(value, dict) else {}
 
-        # 读取配置（web_admin 分组会剔除 password 字段）。
-        @app.get("/api/config")
+        @route("GET", "config")
         async def get_config():
-            web_admin = {
-                k: v for k, v in _config_group("web_admin").items() if k != "password"
-            }
             # admin_users 是顶层列表而非分组，单独处理：它是管理指令的权限边界，
             # 必须在 WebUI 可读可写，否则用户无法在面板里授予插件管理员。
             admin_users = self.config.get("admin_users") or []
@@ -188,13 +161,12 @@ class ApiRoutes:
                 "admin_users": [str(item) for item in admin_users],
                 "friend_settings": _config_group("friend_settings"),
                 "group_settings": _config_group("group_settings"),
-                "web_admin": web_admin,
                 "notification_settings": _config_group("notification_settings"),
                 "telemetry_config": _config_group("telemetry_config"),
             }
 
         # 可用人格列表：直接读 AstrBot 的 persona_manager，与 WebUI 保持同源。
-        @app.get("/api/personas")
+        @route("GET", "personas")
         async def list_personas():
             personas = await plugin.context_service.list_available_personas()
             return {
@@ -212,11 +184,11 @@ class ApiRoutes:
         # 返回配置 schema，供前端渲染配置表单。
         # 优先使用运行期装配结果：已合并各 Feature 的配置声明，
         # 比磁盘上的静态文件更贴近当前实际生效的配置结构。
-        @app.get("/api/config-schema")
+        @route("GET", "config-schema")
         async def get_config_schema():
             runtime_schema = getattr(self.config, "schema", None)
             if isinstance(runtime_schema, dict) and runtime_schema:
-                return runtime_schema
+                return {k: v for k, v in runtime_schema.items() if k != "web_admin"}
 
             schema_path = Path(__file__).resolve().parents[2] / "_conf_schema.json"
             if schema_path.exists():
@@ -230,12 +202,11 @@ class ApiRoutes:
             return {}
 
         # 更新配置：接受 Schema 中全部可编辑分组，避免前端保存后字段被静默丢弃。
-        @app.post("/api/config")
+        @route("POST", "config", payload=True)
         async def update_config(payload: dict[str, Any]):
             allowed_keys = {
                 "friend_settings",
                 "group_settings",
-                "web_admin",
                 "notification_settings",
                 "telemetry_config",
             }
@@ -247,7 +218,7 @@ class ApiRoutes:
                 if key in payload and not isinstance(payload[key], dict)
             ]
             if invalid_keys:
-                return JSONResponse(
+                return _error(
                     {
                         "error": "配置分组必须是对象",
                         "invalid_keys": invalid_keys,
@@ -262,7 +233,7 @@ class ApiRoutes:
                 if raw_admins is None:
                     raw_admins = []
                 if not isinstance(raw_admins, list):
-                    return JSONResponse(
+                    return _error(
                         {
                             "error": "admin_users 必须是字符串数组",
                             "invalid_keys": ["admin_users"],
@@ -270,7 +241,7 @@ class ApiRoutes:
                         status_code=400,
                     )
                 if any(not isinstance(item, str) for item in raw_admins):
-                    return JSONResponse(
+                    return _error(
                         {
                             "error": "admin_users 必须是字符串数组",
                             "invalid_keys": ["admin_users"],
@@ -285,7 +256,7 @@ class ApiRoutes:
             telemetry_payload = payload.get("telemetry_config")
             if isinstance(telemetry_payload, dict) and "enabled" in telemetry_payload:
                 if not isinstance(telemetry_payload["enabled"], bool):
-                    return JSONResponse(
+                    return _error(
                         {
                             "error": "telemetry_config.enabled 必须是布尔值",
                             "invalid_keys": ["telemetry_config.enabled"],
@@ -296,15 +267,7 @@ class ApiRoutes:
             for key in allowed_keys:
                 if key not in payload:
                     continue
-                if key == "web_admin":
-                    # 走 _config_group。
-                    old = _config_group("web_admin")
-                    old.update(payload.get("web_admin", {}))
-                    if "password" in payload.get("web_admin", {}):
-                        old["password"] = payload["web_admin"]["password"]
-                    self.config["web_admin"] = old
-                else:
-                    self.config[key] = payload[key]
+                self.config[key] = payload[key]
 
             if admin_users_payload is not None:
                 self.config["admin_users"] = admin_users_payload
@@ -322,7 +285,7 @@ class ApiRoutes:
                 # 内存已更新但落盘失败：仍广播以保持前端与内存一致，并明确报错。
                 logger.error(f"[主动消息] 保存配置失败喵: {e}")
                 await _broadcast_web_update("config")
-                return JSONResponse(
+                return _error(
                     {
                         "ok": False,
                         "error": "配置已应用到内存，但保存到磁盘失败",
@@ -335,7 +298,7 @@ class ApiRoutes:
             return {"ok": True}
 
         # 会话差异配置：列出已知会话及其生效状态。
-        @app.get("/api/session-config/sessions")
+        @route("GET", "session-config/sessions")
         async def list_session_configs():
             sessions = state.list_known_sessions()
             result = []
@@ -366,7 +329,7 @@ class ApiRoutes:
             return {"sessions": result}
 
         # 读取单个会话的 base/override/effective 三层配置。
-        @app.get("/api/session-config/{umo:path}")
+        @route("GET", "session-config", "umo")
         async def get_session_config(umo: str):
             normalized = plugin.session_service.normalize_session_id(umo)
             base = plugin.config_service.get_base_session_config(normalized)
@@ -378,7 +341,7 @@ class ApiRoutes:
             }
 
         # 预览某会话最终生效的人格与来源，使用独立前缀避免路径贪婪匹配。
-        @app.get("/api/persona-preview/{umo:path}")
+        @route("GET", "persona-preview", "umo")
         async def preview_session_persona(umo: str):
             normalized = plugin.session_service.normalize_session_id(umo)
             # 解析对话人格需要真实对话对象，缺失时按 None 处理即可。
@@ -423,7 +386,7 @@ class ApiRoutes:
             }
 
         # 写入会话配置：mode=override 直接覆盖差异；否则按 effective 反推差异。
-        @app.post("/api/session-config/{umo:path}")
+        @route("POST", "session-config", "umo", payload=True)
         async def update_session_config(umo: str, payload: dict[str, Any]):
             normalized = plugin.session_service.normalize_session_id(umo)
             mode = payload.get("mode", "effective")
@@ -432,21 +395,17 @@ class ApiRoutes:
             if mode == "override":
                 override = payload.get("override", {})
                 if not isinstance(override, dict):
-                    return JSONResponse(
-                        {"error": "override 必须是对象"}, status_code=400
-                    )
+                    return _error({"error": "override 必须是对象"}, status_code=400)
                 saved = await plugin.session_override_manager.set_override(
                     normalized, override
                 )
             else:
                 effective = payload.get("effective", {})
                 if not isinstance(effective, dict):
-                    return JSONResponse(
-                        {"error": "effective 必须是对象"}, status_code=400
-                    )
+                    return _error({"error": "effective 必须是对象"}, status_code=400)
                 base = plugin.config_service.get_base_session_config(normalized)
                 if not base:
-                    return JSONResponse(
+                    return _error(
                         {
                             "error": "会话未命中 friend/group 全局配置，无法保存 effective"
                         },
@@ -466,7 +425,7 @@ class ApiRoutes:
             await _broadcast_web_update("session-config")
             if not saved:
                 # 与 /api/config 保持一致：内存已改但磁盘没写成功，必须显式报错。
-                return JSONResponse(
+                return _error(
                     {
                         "ok": False,
                         "session": normalized,
@@ -482,7 +441,7 @@ class ApiRoutes:
             }
 
         # 删除会话差异配置，恢复到全局配置。
-        @app.delete("/api/session-config/{umo:path}")
+        @route("POST", "session-config/reset", "umo")
         async def reset_session_config(umo: str):
             normalized = plugin.session_service.normalize_session_id(umo)
             saved = await plugin.session_override_manager.delete_override(normalized)
@@ -492,7 +451,7 @@ class ApiRoutes:
                 invalidate(normalized)
             await _broadcast_web_update("session-config")
             if not saved:
-                return JSONResponse(
+                return _error(
                     {
                         "ok": False,
                         "session": normalized,
@@ -508,17 +467,17 @@ class ApiRoutes:
             }
 
         # 调度任务列表。
-        @app.get("/api/jobs")
+        @route("GET", "jobs")
         async def list_jobs():
             return {"jobs": await state.collect_jobs_async()}
 
         # 手动重新调度下一次主动消息（不重置未回复计数）。
-        @app.post("/api/jobs/{umo:path}/reschedule")
+        @route("POST", "jobs/reschedule", "umo")
         async def reschedule_job(umo: str):
             normalized = plugin.session_service.normalize_session_id(umo)
             session_config = plugin.config_service.get_session_config(normalized)
             if not session_config or not session_config.get("enable", False):
-                return JSONResponse(
+                return _error(
                     {
                         "ok": False,
                         "session": normalized,
@@ -538,42 +497,42 @@ class ApiRoutes:
             }
 
         # 通知列表（含未读标记）。
-        @app.get("/api/notifications")
+        @route("GET", "notifications")
         async def get_notifications():
             return await state.build_notification_payload()
 
         # 标记单条通知为已读。
-        @app.post("/api/notifications/read")
+        @route("POST", "notifications/read", payload=True)
         async def mark_notification_read(payload: dict[str, Any]):
             if not getattr(plugin, "notification_center", None):
-                return JSONResponse({"error": "通知系统不可用"}, status_code=503)
+                return _error({"error": "通知系统不可用"}, status_code=503)
 
             notification_id = payload.get("id")
             if notification_id is None:
-                return JSONResponse({"error": "缺少必填字段 id"}, status_code=400)
+                return _error({"error": "缺少必填字段 id"}, status_code=400)
             try:
                 normalized_id = int(notification_id)
             except (TypeError, ValueError):
-                return JSONResponse({"error": "id 必须是数字"}, status_code=400)
+                return _error({"error": "id 必须是数字"}, status_code=400)
 
             result = await plugin.notification_center.mark_as_read(normalized_id)
             await _broadcast_web_update("notifications")
             return result
 
         # 全部标记为已读。
-        @app.post("/api/notifications/read-all")
+        @route("POST", "notifications/read-all")
         async def mark_all_notifications_read():
             if not getattr(plugin, "notification_center", None):
-                return JSONResponse({"error": "通知系统不可用"}, status_code=503)
+                return _error({"error": "通知系统不可用"}, status_code=503)
             result = await plugin.notification_center.mark_all_as_read()
             await _broadcast_web_update("notifications")
             return result
 
         # 立即拉取远端通知。
-        @app.post("/api/notifications/refresh")
+        @route("POST", "notifications/refresh")
         async def refresh_notifications():
             if not getattr(plugin, "notification_center", None):
-                return JSONResponse({"error": "通知系统不可用"}, status_code=503)
+                return _error({"error": "通知系统不可用"}, status_code=503)
             changed = await plugin.notification_center.refresh()
             await _broadcast_web_update("notifications")
             payload = await plugin.notification_center.get_payload()
@@ -585,7 +544,7 @@ class ApiRoutes:
             }
 
         # 在宿主机文件管理器中打开插件目录或数据目录。
-        @app.post("/api/open-directory")
+        @route("POST", "open-directory", payload=True)
         async def open_directory(payload: dict[str, Any]):
             target = str(payload.get("path", "plugin")).strip().lower()
             if target == "data":
@@ -600,7 +559,7 @@ class ApiRoutes:
                 dir_str = str(directory)
 
                 if self._is_running_in_docker():
-                    return JSONResponse(
+                    return _error(
                         {
                             "error": "Docker 环境下不支持在宿主机直接打开目录，请手动查看挂载路径",
                             "path": dir_str,
@@ -620,7 +579,7 @@ class ApiRoutes:
                     )
                     if result.returncode != 0:
                         detail = (result.stderr or result.stdout or "未知错误").strip()
-                        return JSONResponse(
+                        return _error(
                             {
                                 "error": "打开目录失败（macOS）",
                                 "message": f"open 命令执行失败: {detail}",
@@ -638,7 +597,7 @@ class ApiRoutes:
                     )
                     if result.returncode != 0:
                         detail = (result.stderr or result.stdout or "未知错误").strip()
-                        return JSONResponse(
+                        return _error(
                             {
                                 "error": "打开目录失败（Linux）",
                                 "message": (
@@ -657,7 +616,7 @@ class ApiRoutes:
                 }
             except FileNotFoundError as e:
                 logger.error(f"[主动消息] 打开目录失败（命令缺失）喵: {e}")
-                return JSONResponse(
+                return _error(
                     {
                         "error": "打开目录失败：系统缺少所需命令",
                         "message": "请确认系统已安装对应文件管理器命令（如 open / xdg-open）",
@@ -667,7 +626,7 @@ class ApiRoutes:
                 )
             except PermissionError as e:
                 logger.error(f"[主动消息] 打开目录失败（权限不足）喵: {e}")
-                return JSONResponse(
+                return _error(
                     {
                         "error": "打开目录失败：权限不足",
                         "message": str(e),
@@ -677,7 +636,7 @@ class ApiRoutes:
                 )
             except Exception as e:
                 logger.error(f"[主动消息] 打开目录失败喵: {e}")
-                return JSONResponse(
+                return _error(
                     {
                         "error": "打开目录失败",
                         "message": str(e),
@@ -689,77 +648,53 @@ class ApiRoutes:
         # ------------------------------------------------------------------
         # 运维快捷操作（等价于 /主动消息重启 与 /重启AstrBot 指令）
         # ------------------------------------------------------------------
-        def _reject_cross_site(request: Any) -> Any:
-            """校验运维请求是否来自控制台页面；通过返回 None。
-
-            WebUI 未设置密码时中间件完全放行，此时跨站表单可以直接 POST
-            到本机端口。要求自定义头即可挡住这类无法预检的简单请求。
-            """
-            if request.headers.get(OPS_HEADER_NAME, "") != OPS_HEADER_VALUE:
-                return JSONResponse(
-                    {"error": "请求来源不受信任，请从管理端页面操作"},
-                    status_code=403,
-                )
-            return None
-
-        @app.post("/api/plugin/reload")
-        async def reload_plugin(background_tasks: BackgroundTasks, request: Request):
-            """重载本插件。
-
-            BackgroundTasks 保证响应发送完成后才执行重载，避免销毁旧实例
-            与响应返回之间的竞态。
-            """
-            rejected = _reject_cross_site(request)
-            if rejected is not None:
-                return rejected
-
+        @route("POST", "plugin/reload")
+        async def reload_plugin():
+            background_tasks = BackgroundTasks()
             service = getattr(plugin, "command_service", None)
             if service is None:
-                return JSONResponse({"error": "指令服务未就绪"}, status_code=503)
+                return _error({"error": "指令服务未就绪"}, status_code=503)
 
             try:
                 message = service.register_reload_task(background_tasks)
             except Exception as e:
                 logger.error(f"[主动消息] Web 端重载插件失败喵: {e}")
-                return JSONResponse(
+                return _error(
                     {"error": "重载插件失败", "message": str(e)}, status_code=500
                 )
 
-            return {"ok": True, "message": message}
+            return JSONResponse(
+                {"ok": True, "message": message}, background=background_tasks
+            )
 
-        @app.post("/api/astrbot/restart")
-        async def restart_astrbot(request: Request):
-            """重启 AstrBot 进程，返回派发结果。"""
-            rejected = _reject_cross_site(request)
-            if rejected is not None:
-                return rejected
-
+        @route("POST", "astrbot/restart")
+        async def restart_astrbot():
             service = getattr(plugin, "command_service", None)
             if service is None:
-                return JSONResponse({"error": "指令服务未就绪"}, status_code=503)
+                return _error({"error": "指令服务未就绪"}, status_code=503)
 
             try:
                 ok, message, status_code = await service.web_restart_astrbot()
             except Exception as e:
                 logger.error(f"[主动消息] Web 端重启 AstrBot 失败喵: {e}")
-                return JSONResponse(
+                return _error(
                     {"error": "重启 AstrBot 失败", "message": str(e)}, status_code=500
                 )
 
             if not ok:
                 # 409 表示已有重启任务在跑（幂等跳过），不是真的失败。
-                return JSONResponse(
+                return _error(
                     {"ok": False, "error": message, "in_progress": status_code == 409},
                     status_code=status_code,
                 )
             return {"ok": True, "message": message}
 
         # 立即触发一次主动消息（异步执行，占用期间拒绝重复触发）。
-        @app.post("/api/jobs/{umo:path}/trigger")
+        @route("POST", "jobs/trigger", "umo")
         async def trigger_job(umo: str):
             normalized = plugin.session_service.normalize_session_id(umo)
             if normalized in plugin.manual_trigger_sessions:
-                return JSONResponse(
+                return _error(
                     {
                         "ok": False,
                         "session": normalized,
@@ -785,7 +720,7 @@ class ApiRoutes:
             }
 
         # 取消会话已注册的调度任务，并清除其持久化的触发时间。
-        @app.delete("/api/jobs/{umo:path}")
+        @route("POST", "jobs/cancel", "umo")
         async def cancel_job(umo: str):
             normalized = plugin.session_service.normalize_session_id(umo)
             removed = False
@@ -813,14 +748,14 @@ class ApiRoutes:
             return {"ok": True, "session": normalized, "removed": removed}
 
         # 结束会话当前的计时器：只退场并登记下一次任务，不会真正发送主动消息。
-        @app.post("/api/timers/{umo:path}/finish")
+        @route("POST", "timers/finish", "umo", "timer_kind")
         async def finish_timer(umo: str, timer_kind: str = ""):
             normalized = plugin.session_service.normalize_session_id(umo)
             result = await plugin.scheduler_service.finish_timer(normalized, timer_kind)
             await _broadcast_web_update("timers")
             if not result.get("ok"):
                 if result.get("reason") == "reschedule_failed":
-                    return JSONResponse(
+                    return _error(
                         {
                             "ok": False,
                             "session": normalized,
@@ -828,7 +763,7 @@ class ApiRoutes:
                         },
                         status_code=500,
                     )
-                return JSONResponse(
+                return _error(
                     {
                         "ok": False,
                         "session": normalized,
@@ -844,7 +779,7 @@ class ApiRoutes:
             }
 
         # 按当前配置重新开始计时，不发送消息也不改动未回复计数。
-        @app.post("/api/timers/{umo:path}/reset")
+        @route("POST", "timers/reset", "umo", "timer_kind")
         async def reset_timer(umo: str, timer_kind: str = ""):
             normalized = plugin.session_service.normalize_session_id(umo)
             result = await plugin.scheduler_service.reset_timer(normalized, timer_kind)
@@ -859,7 +794,7 @@ class ApiRoutes:
                     error = "未回复次数已达上限，不会重新计时"
                 else:
                     error = "该会话没有可重置的计时器配置"
-                return JSONResponse(
+                return _error(
                     {"ok": False, "session": normalized, "error": error},
                     status_code=400,
                 )
@@ -868,67 +803,3 @@ class ApiRoutes:
                 "session": normalized,
                 "message": "已按当前配置重新开始计时",
             }
-
-        async def _build_full_update_payload() -> dict[str, Any]:
-            """构建 WebSocket 全量快照，状态与任务共用一次人格解析。"""
-            combined = await state.build_realtime_payload()
-            return {
-                "status": combined["status"],
-                "jobs": combined["jobs"],
-                "sessions": state.list_known_session_summaries(),
-                "notifications": await state.build_notification_payload(),
-            }
-
-        # WebSocket 实时通道：连接后先推送一次全量快照，之后响应 ping/refresh。
-        @app.websocket("/ws")
-        async def websocket_endpoint(websocket: WebSocket):
-            if self.token_auth.enabled:
-                token = websocket.query_params.get("token", "")
-                if not token:
-                    auth_header = websocket.headers.get("Authorization", "")
-                    if auth_header.startswith("Bearer "):
-                        token = auth_header[7:]
-                if not self.token_auth.verify_token(token):
-                    await websocket.close(code=1008)
-                    return
-
-            await websocket.accept()
-            self.realtime.add(websocket)
-
-            try:
-                await websocket.send_json(
-                    {"type": "full_update", "data": await _build_full_update_payload()}
-                )
-
-                while True:
-                    data = await websocket.receive_text()
-                    try:
-                        msg = json.loads(data)
-                    except (json.JSONDecodeError, TypeError, ValueError):
-                        logger.debug(
-                            f"[主动消息] WebSocket 收到无效 JSON 数据喵: {str(data)[:100]}"
-                        )
-                        continue
-
-                    if not isinstance(msg, dict):
-                        logger.debug(
-                            "[主动消息] WebSocket 收到的 JSON 不是对象，已忽略喵。"
-                        )
-                        continue
-
-                    msg_type = msg.get("type")
-                    if msg_type == "ping":
-                        await websocket.send_json({"type": "pong"})
-                    elif msg_type == "refresh":
-                        await websocket.send_json(
-                            {
-                                "type": "full_update",
-                                "data": await _build_full_update_payload(),
-                            }
-                        )
-            except WebSocketDisconnect:
-                pass
-            except Exception as e:
-                logger.debug(f"[主动消息] WebSocket 连接异常喵: {e}")
-            finally:
-                self.realtime.remove(websocket)

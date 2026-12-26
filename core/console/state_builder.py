@@ -25,7 +25,7 @@ class StateBuilder:
     ) -> None:
         self.plugin = plugin
         self._metadata_version = metadata_version
-        # WebSocket 连接计数由实时通道提供，供状态载荷展示连接状态。
+        # 面板订阅计数由实时通道提供，供状态载荷展示连接状态。
         self._connection_counter = connection_counter or (lambda: 0)
         # 人格摘要缓存：广播每 300ms 一次，状态与任务各解析一遍，
         # 逐会话读对话管理器是真实 I/O，短 TTL 足够新鲜又能避免重复读盘。
@@ -403,7 +403,7 @@ class StateBuilder:
                 {**card, "persona": persona_map.get(card["session_id"], {})}
                 for card in timer_cards["group_timer_cards"]
             ],
-            "ws_connections": self._connection_counter(),
+            "panel_connections": self._connection_counter(),
             # 时间戳用于前端判断数据新鲜度或手动刷新完成时间。
             "timestamp": datetime.now().isoformat(),
         }
@@ -498,7 +498,7 @@ class StateBuilder:
         return sorted(sessions)
 
     def list_known_session_summaries(self) -> list[dict[str, Any]]:
-        """返回带展示信息的已知会话摘要（供 WS 实时推送使用）。"""
+        """返回带展示信息的已知会话摘要（供 SSE 实时推送使用）。"""
         plugin = self.plugin
         result: list[dict[str, Any]] = []
         for session in self.list_known_sessions():

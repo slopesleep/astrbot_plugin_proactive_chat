@@ -20,7 +20,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/License-AGPL_3.0-blue.svg" alt="License: AGPL-3.0">
   <img src="https://img.shields.io/badge/Python-3.10+-blue.svg" alt="Python 3.10+">
-  <img src="https://img.shields.io/badge/AstrBot-v4.24.0+-orange.svg" alt="AstrBot v4.24.0+">
+  <img src="https://img.shields.io/badge/AstrBot-v4.30.0+-orange.svg" alt="AstrBot v4.30.0+">
 </p>
 
 <p align="center">
@@ -165,15 +165,8 @@ If you want your AI companion to feel more emotionally present, or simply want y
 
 ## 🚀 Installation & Usage
 
-1. **Download the plugin**: Install it from the AstrBot marketplace, or download the `astrbot_plugin_proactive_chat` `.zip` package from this repository’s Releases and choose `Install from file` on AstrBot’s plugin page in the WebUI.
-2. **Install dependencies**: Most core dependencies are already included in AstrBot’s default environment, and plugin dependencies are usually installed automatically during plugin installation. In most cases, no extra steps are needed. If your environment is missing required packages, install:
-
-    ```bash
-    pip install fastapi uvicorn
-    # Extra package for Python < 3.11
-    pip install "tomli>=2.0; python_version < '3.11'"
-    ```
-
+1. Install this customized package, reload the plugin and refresh the dashboard. The marketplace build does not include this customization.
+2. If dependencies are missing, run `pip install -r requirements.txt`
 3. **Restart AstrBot (optional)**: If the plugin does not load or take effect correctly, try restarting AstrBot.
 4. **Configure the plugin**: Open the WebUI, find the `Proactive Message` plugin, choose `Plugin Config`, then fill in the session UMO list and any other personalized settings.
 5. **Start using it**: Save the configuration and wait for your bot to surprise you first.
@@ -187,7 +180,7 @@ Starting from `v1.2.0`, the plugin introduced a brand-new, fully featured WebUI 
 ### ✨ Highlights
 
 - **Five core views**:
-  - **📊 Runtime Status**: Centrally displays plugin status, scheduler status, session counts, WebSocket connection counts, and visual cards for group-idle timers / auto-trigger timers, making it easy to see why something has not triggered yet or which session is currently counting down.
+  - **📊 Runtime Status**: Centrally displays plugin status, scheduler status, session counts, panel connection counts, and visual cards for group-idle timers / auto-trigger timers, making it easy to see why something has not triggered yet or which session is currently counting down.
   - **🗂️ Task Management**: Shows all pending proactive messaging tasks in one place, including next execution time, remaining countdown, scheduling progress, and unanswered count. Supports `Trigger Now` and `Cancel Task` per session.
   - **🔔 Notification Center**: Receives update notes, patch notices, security reminders, and other official announcements. Supports unread counts, mark-as-read per item, mark all as read, and manual sync.
   - **📘 Documentation Browser**: Lets you view repository Markdown files directly in the plugin frontend, including `README`, changelogs, and supplementary docs in `docs/`, making it convenient during configuration and troubleshooting.
@@ -197,7 +190,7 @@ Starting from `v1.2.0`, the plugin introduced a brand-new, fully featured WebUI 
   - **⏱️ Visualized countdowns**: Whether it is a formally scheduled task on the task page or a group-idle / auto-trigger timer on the status page, everything is presented as cards with countdowns, state tags, and progress bars.
   - **🧠 Session-centric status display**: Cards prominently show alias, UMO, unanswered count, target trigger time, and other key session information for quick identification.
   - **⚡ Fast operational actions**: Supports manually refreshing console data, instantly triggering a task, and canceling incorrect or unnecessary tasks, reducing debugging and maintenance overhead.
-  - **🔄 Real-time synchronization**: The frontend receives runtime updates over WebSocket and uses API pulling for state correction, so manual refreshes are rarely needed.
+  - **🔄 Real-time synchronization**: The frontend receives runtime updates over SSE and uses API pulling for state correction, so manual refreshes are rarely needed.
 
 - **Modern frontend experience**:
   - **🎨 Modern visual design**: A unified card-based layout, state badges, gradient accent colors, and light/dark theme support balance readability with information density.
@@ -719,45 +712,9 @@ The structures of [`tts_settings`](README.md) and [`segmented_reply_settings`](R
 }
 ```
 
-### 🌐 3. Web Console Settings (`web_admin`)
+### 🌐 3. AstrBot WebUI
 
-This section controls whether the plugin’s built-in WebUI is enabled, which address it listens on, and whether password-based access is required.
-
-- **Enable the Web console (`enabled`)**:
-  - Type: `Boolean`
-  - Default: `true`
-  - Description: When enabled, the plugin launches an independent Web management console for status viewing, task management, documentation browsing, configuration editing, and more.
-
-- **Listening host (`host`)**:
-  - Type: `String`
-  - Default: `127.0.0.1`
-  - Description: Host address used by the Web console.
-  - Tips:
-    - `127.0.0.1`: Local access only; safer by default.
-    - `0.0.0.0`: Allows LAN access, useful for remote management, but setting a password is strongly recommended.
-
-- **Listening port (`port`)**:
-  - Type: `Integer`
-  - Default: `4100`
-  - Range: `1024 - 65535`
-  - Description: Port used by the Web console.
-
-- **Access password (`password`)**:
-  - Type: `String`
-  - Default: empty string
-  - Description: Leave empty for no login requirement; set a value to require a password before entering the console.
-  - Tip: If the console is accessible over a public network or LAN, using a strong password is strongly recommended.
-
-```json
-{
-  "web_admin": {
-    "enabled": true,
-    "host": "127.0.0.1",
-    "port": 4100,
-    "password": ""
-  }
-}
-```
+Open **Extensions → 主动消息** in AstrBot 4.30 or later. The panel uses the dashboard login and port. Save edits before leaving. Back up the plugin, its settings and data before upgrading. AstrBot removes the old `web_admin` settings on load. Restore the original configuration, including its password, when rolling back.
 
 ### 🔔 4. Notification System Settings (`notification_settings`)
 
@@ -810,7 +767,6 @@ Common examples:
 - TTS-related settings `tts_settings`
 - Segmented reply settings `segmented_reply_settings`
 - Matching override items in per-session override configuration
-- `web_admin.password` for new login requests when password authentication is already enabled
 
 These settings are well suited for frequent fine-tuning, such as:
 
@@ -839,19 +795,6 @@ You can understand them like this:
 
 So if you just changed one of these settings and the effect does not seem to change completely right away, that is usually not a bug—it simply means old runtime state is still being consumed.
 
-#### 3. Settings for which reloading the plugin is still generally recommended after saving
-
-These settings behave more like “service startup parameters” and are often only read once during plugin initialization or Web service startup.
-
-Common examples:
-
-- Whether the Web console is enabled `web_admin.enabled`
-- Web listening host `web_admin.host`
-- Web listening port `web_admin.port`
-- Whether Web authentication is enabled as a mode in the first place
-
-Even if these settings save successfully, they **may not immediately change the behavior of the already running Web service**. If you change them, the safest choice is still: **save, then reload the plugin**.
-
 #### ✅ Recommended workflow
 
 To use this configuration system more comfortably, keep the following in mind:
@@ -861,9 +804,6 @@ To use this configuration system more comfortably, keep the following in mind:
 3. **Prompt quality matters more than numeric parameters**: Scheduling controls *when* the bot speaks, but the prompt determines whether it sounds natural.
 4. **Feel free to iterate quickly on prompt / TTS / segmentation rules**: These settings usually show their effects relatively quickly in later replies.
 5. **When changing scheduling, auto-triggering, or session lists, distinguish between “new flows” and “old tasks”**: If you want every session to immediately follow the new rules completely, reloading the plugin is cleaner.
-6. **When changing Web host, port, or authentication mode, reload the plugin directly**: These startup parameters are not ideal candidates for relying on immediate hot updates after saving.
-
-If you are only optimizing content behavior, reloading is usually unnecessary. But if you are adjusting the runtime mechanism or Web service parameters, then **save config + reload plugin** is the safer habit.
 
 </details>
 
@@ -873,7 +813,7 @@ If you are only optimizing content behavior, reloading is usually unnecessary. B
 
 Starting from `v1.2.0`, the plugin has been restructured into a **frontend console + modular backend core** architecture. In later iterations, it also gained a **notification system**, **telemetry system**, and better documentation organization:
 
-- **Frontend (`admin/`)**: Provides an independent Web management console for runtime status display, task management, notification center, documentation browsing, configuration editing, and real-time synchronization.
+- **Frontend (`admin/`)**: Provides an embedded Web console for runtime status display, task management, notification center, documentation browsing, configuration editing, and real-time synchronization.
 - **Backend core (`core/`)**: Split into clearly scoped modules handling session configuration, scheduling, message sending, context construction, persistence, notification sync, telemetry, and the Web management service.
 - **Utility modules (`utils/`)**: Shared tools reused across modules, such as time handling and version reading.
 - **Repository root**: Keeps the plugin entry point, configuration schema, dependency declarations, and project documentation.
@@ -902,7 +842,8 @@ AstrBot/
          ├─ requirements.txt                  # Plugin dependency list
          ├─ run_ruff.bat                      # One-click Ruff format & auto-fix script (development helper)
          │
-         ├─ admin/                            # Frontend assets for the standalone Web console
+         ├─ pages/proactive-chat/
+         ├─ admin/                            # Frontend assets for the embedded Web console
          │  ├─ index.html                     # Frontend entry page
          │  │
          │  ├─ css/
@@ -913,10 +854,11 @@ AstrBot/
          │  │  └─ outfit-*.ttf                # Local font files
          │  │
          │  └─ js/
+         │     ├─ bridge.js
          │     ├─ app.jsx                     # Frontend app entry and view composition
          │     ├─ components/
          │     │  ├─ config/
-         │     │  │  └─ ConfigRenderer.jsx    # Dynamic configuration form renderer
+         │     │  │  └─ ConfigEditor.jsx    # Dynamic configuration form renderer
          │     │  │
          │     │  └─ layout/
          │     │     ├─ Header.jsx            # Top navigation component
@@ -926,13 +868,10 @@ AstrBot/
          │     │  └─ AppContext.jsx           # Global state context
          │     │
          │     ├─ hooks/
-         │     │  ├─ useApi.js                # Console API wrapper
-         │     │  └─ useWebSocket.js          # WebSocket connection & real-time sync logic
+         │     │  └─ useApi.js                # Console API wrapper
          │     │
          │     ├─ utils/
-         │     │  ├─ auth.js                  # Console authentication helpers
          │     │  ├─ formatters.js            # Text and data formatting helpers
-         │     │  ├─ http.js                  # Low-level HTTP utility
          │     │  └─ markdown.js              # Markdown rendering helpers
          │     │
          │     └─ views/
@@ -962,7 +901,7 @@ AstrBot/
          │  ├─ session_parser.py              # Session ID parsing and normalization
          │  ├─ task_scheduler.py              # Scheduled tasks and trigger orchestration
          │  ├─ telemetry_manager.py           # Anonymous telemetry, config snapshot filtering, and error sanitization
-         │  └─ web_admin_server.py            # Web console service and notification API bridge
+         │  └─ console/runtime_server.py            # Web console service and notification API bridge
          │
          ├─ docs/                             # Supplementary documentation
          │  └─ notification-api-spec.md       # Notification API and development specification
@@ -1477,15 +1416,11 @@ flowchart LR
 
 #### 🧩 I. Frontend Architecture Design & Runtime Mechanism
 
-The frontend console uses a **lightweight static-resource delivery** approach: `admin/index.html` serves as the entry point, directly loading React, Material UI, and the required scripts, while `admin/js/app.jsx` handles application mounting, data initialization, and view composition. This keeps deployment and maintenance costs low for a plugin-oriented scenario.
+AstrBot loads `pages/proactive-chat/index.html`. After editing the sources in `admin/`, run `npm ci` and `npm run build` there. Ship the generated files with the plugin. `admin/js/hooks/useApi.js` and `admin/js/bridge.js` use the AstrBot bridge for requests and SSE updates.
 
 Runtime state is centrally managed in `admin/js/context/AppContext.jsx`, where **Context + Reducer** is used to maintain core data such as the current view, runtime status, tasks, notifications, documents, and theme. This ensures all pages share the same frontend state.
 
-API access is cleanly layered between `admin/js/hooks/useApi.js` and `admin/js/utils/http.js`, while authentication data is managed centrally by `admin/js/utils/auth.js`, allowing HTTP requests and realtime connections to share the same auth context and reducing state fragmentation.
-
-For real-time synchronization, the frontend uses `admin/js/hooks/useWebSocket.js` to maintain a global singleton connection, combined with the lightweight polling mechanism in `admin/js/app.jsx` to form a **“push-first, polling-as-fallback”** dual-track sync strategy. This keeps data reasonably fresh even during plugin reloads, connection instability, or page restoration.
-
-The UI uses a stable **sidebar + top bar + main content area** layout. The five main views—runtime status, task management, notification center, document browser, and configuration management—each focus on a single responsibility. On the config page, `ConfigRenderer` uses a **Schema-driven** approach to dynamically render forms and supports both global configuration and per-session override editing.
+The UI uses a stable **sidebar + top bar + main content area** layout. The five main views—runtime status, task management, notification center, document browser, and configuration management—each focus on a single responsibility. On the config page, `ConfigEditor` uses a **Schema-driven** approach to dynamically render forms and supports both global configuration and per-session override editing.
 
 Overall, the frontend can be summarized as: **lightweight deployment, centralized state, dual-track synchronization, and Schema-driven rendering**. It does not aim for a heavy frontend engineering stack, but instead emphasizes stability, maintainability, and operational efficiency within the AstrBot plugin context.
 
@@ -1505,7 +1440,7 @@ When a proactive message is actually executed, the entry point is `check_and_cha
 
 The sending stage is handled by `SenderMixin`. It decides whether to enable TTS, whether to use segmented sending, and whether decorator hooks should be triggered. In other words, proactive messages do not bypass AstrBot’s existing ecosystem—they try to reuse the existing sending pipeline as much as possible so compatibility with other decorator-style plugins is preserved. After a successful send, `_finalize_and_reschedule()` writes the generated content back into conversation history, updates the unanswered count, and then either schedules the next private-chat task or returns the group chat to its idle waiting state, depending on session type.
 
-In addition to that, the backend also attaches two auxiliary subsystems: `WebAdminServer`, which exposes runtime status, tasks, configuration, and notifications to the frontend console through HTTP + WebSocket; and `NotificationCenter` plus `TelemetryManager`, which handle announcement synchronization and anonymous telemetry respectively. These belong to the **enhanced control plane**. Even if they fail occasionally, they do not block the main proactive messaging pipeline.
+In addition to that, the backend also attaches two auxiliary subsystems: `WebConsoleServer`, which exposes runtime status, tasks, configuration, and notifications to the frontend console through AstrBot API + SSE; and `NotificationCenter` plus `TelemetryManager`, which handle announcement synchronization and anonymous telemetry respectively. These belong to the **enhanced control plane**. Even if they fail occasionally, they do not block the main proactive messaging pipeline.
 
 Overall, this backend is essentially a **hybrid event-driven + scheduler-driven** session-state pipeline: message events interrupt and reset state, the scheduler waits and triggers execution, the LLM generates content, the sender performs actual delivery, and persistence plus the Web console provide restoration and observability.
 

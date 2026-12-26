@@ -1,0 +1,14 @@
+{
+  "name": "proactive-chat-panel",
+  "private": true,
+  "scripts": { "build": "node build.mjs" },
+  "devDependencies": {
+    "@mui/material": "5.16.7",
+    "dompurify": "^3.3.0",
+    "esbuild": "^0.27.0",
+    "marked": "14.1.2",
+    "mermaid": "^11.12.0",
+    "react": "18.2.0",
+    "react-dom": "18.2.0"
+  }
+}

@@ -22,7 +22,6 @@
         admin_users: '🔐',
         friend_settings: '👤',
         group_settings: '👥',
-        web_admin: '🌐',
         notification_settings: '🔔',
         telemetry_config: '📡',
         auto_trigger_settings: '🤖',
@@ -104,7 +103,6 @@
         'admin_users',
         'friend_settings',
         'group_settings',
-        'web_admin',
         'notification_settings',
         'telemetry_config',
     ]);
