@@ -14,9 +14,6 @@ from ...utils.time_utils import format_current_time
 from ..adapters.astrbot_event import dispatch_event_hook
 from ..adapters.astrbot_provider import build_provider_request, invoke_provider
 from ..domain.prompt_placeholders import (
-    PLACEHOLDER_CURRENT_TIME,
-    PLACEHOLDER_UNANSWERED_COUNT,
-    contains_placeholder,
     render_placeholders,
     strip_placeholders,
 )
@@ -166,13 +163,14 @@ class LlmService:
         if prepared_prompt is None or extra_parts is None:
             motivation_template = resolve_active_prompt(session_config) or ""
 
+        current_time = format_current_time(plugin.timezone)
         if prepared_prompt is None:
             # 兜底渲染与 PROMPT 阶段保持一致：流水占位符不在本链路提供，
             # 必须清掉字面残留，不能让模型直接读到标记。
             final_user_simulation_prompt = strip_placeholders(
                 render_placeholders(
                     motivation_template,
-                    current_time=format_current_time(plugin.timezone),
+                    current_time=current_time,
                     unanswered_count=unanswered_count,
                 )
             )
@@ -199,13 +197,20 @@ class LlmService:
             logger.warning("[主动消息] 未找到 LLM Provider，放弃并重新调度喵。")
             return None, final_user_simulation_prompt
 
+        # 只补在本次系统提示里，避免计时器被记忆插件当成用户发言。
+        timer_prompt = final_user_simulation_prompt
+        if current_time not in timer_prompt:
+            timer_prompt = f"当前本地时间为 {current_time}。\n{timer_prompt}"
         req = build_provider_request(
             # 前置钩子（含记忆插件）看到的是空输入。
             prompt="",
             session_id=session_id,
             contexts=history_messages,
             # 只有管理员配置的模板进入本轮系统提示，聊天记录不提权。
-            system_prompt=f"{system_prompt or ''}\n\n<timer/> {final_user_simulation_prompt}".strip(),
+            system_prompt=(
+                f"{system_prompt or ''}\n\n<timer/> {timer_prompt}\n"
+                "以本轮本地时间为准，历史消息中的时间只代表当时。不要据此猜测对方已经睡着或刚醒。"
+            ).strip(),
             extra_parts=extra_parts,
             conversation=conversation,
             model=model,

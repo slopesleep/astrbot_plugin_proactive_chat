@@ -69,13 +69,25 @@ def is_quiet_time(quiet_hours_str: str, tz: zoneinfo.ZoneInfo | None) -> bool:
 
 
 def format_current_time(tz: zoneinfo.ZoneInfo | None = None) -> str:
-    """返回带中文星期的时间字符串，例如 2026年05月12日 周二 09:53。
+    """返回带中文星期、时段和 24 小时时刻的本地时间。
 
     星期信息直接由 datetime 计算得出，避免模型自行由日期反推星期几而算错。
     """
     now = datetime.now(tz) if tz else datetime.now()
     weekday = _WEEKDAY_NAMES_ZH[now.weekday()]
-    return f"{now.strftime('%Y年%m月%d日')} {weekday} {now.strftime('%H:%M')}"
+    period = next(
+        name
+        for end, name in (
+            (6, "凌晨"),
+            (9, "早上"),
+            (12, "上午"),
+            (14, "中午"),
+            (18, "下午"),
+            (24, "晚上"),
+        )
+        if now.hour < end
+    )
+    return f"{now:%Y年%m月%d日} {weekday} {period} {now:%H:%M}"
 
 
 def coerce_aware_datetime(
